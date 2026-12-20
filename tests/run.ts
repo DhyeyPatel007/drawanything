@@ -7,6 +7,7 @@ import { homographyFrom4, applyH, invertH } from "../src/lib/homography";
 import { TouchEngine, type TouchEvent } from "../src/lib/touch";
 import { DEMO_LAYOUT, validateLayout } from "../src/lib/types";
 import { actionForLabel, heuristicBind } from "../src/lib/binding";
+import { DriftMonitor, zncc1d } from "../src/lib/drift";
 import type { Control } from "../src/lib/types";
 
 let pass = 0;
@@ -165,6 +166,48 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   check("tall thin region binds as the volume slider", binds[0].k === "sld" && binds[0].a === "os.vol");
   check("first squarish region binds as the dial", binds[1].k === "dial" && binds[1].a === "aud.filter");
   check("next square region binds as a drum", binds[2].k === "drum");
+}
+
+
+// ---------------------------------------------------------- drift monitor
+{
+  const ramp = new Float32Array([0, 40, 90, 160, 255]);
+  check("zncc of a profile with itself is 1", Math.abs(zncc1d(ramp, ramp) - 1) < 1e-9);
+  const inverted = new Float32Array([255, 215, 165, 95, 0]);
+  check("zncc of an inverted profile is -1", Math.abs(zncc1d(ramp, inverted) + 1) < 1e-9);
+  check("zncc of a flat profile is 0, not NaN", zncc1d(new Float32Array([7, 7, 7]), ramp) === 0);
+  check("zncc of empty profiles is 0, not NaN", zncc1d(new Float32Array(0), new Float32Array(0)) === 0);
+
+  // Synthetic frame: dark desk, bright sheet rectangle. ImageData is only
+  // read through width/height/data, so a plain object stands in for it.
+  const W = 200;
+  const H = 160;
+  const frame = (sheetX: number, sheetY: number) => {
+    const data = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const onSheet = x >= sheetX && x < sheetX + 120 && y >= sheetY && y < sheetY + 90;
+        const v = onSheet ? 240 : 30;
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
+      }
+    }
+    return { width: W, height: H, data } as unknown as ImageData;
+  };
+  const corners: [number, number][] = [[40, 35], [160, 35], [160, 125], [40, 125]];
+  const mon = new DriftMonitor();
+  check("drift check before reference never warns", mon.check(frame(40, 35), corners) === false);
+  mon.setReference(frame(40, 35), corners);
+  check("drift monitor sees contrast on all sheet edges", mon.activeEdges() === 4, `got ${mon.activeEdges()}`);
+  check("unmoved sheet does not warn", mon.check(frame(40, 35), corners) === false);
+  check("sheet shifted by 12px warns", mon.check(frame(52, 35), corners) === true);
+  const blank = new DriftMonitor();
+  blank.setReference(frame(-500, -500), corners);
+  check("low-contrast reference has no active edges", blank.activeEdges() === 0);
+  check("low-contrast reference never warns", blank.check(frame(40, 35), corners) === false);
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
