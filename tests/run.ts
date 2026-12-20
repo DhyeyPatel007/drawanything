@@ -6,7 +6,7 @@
 import { homographyFrom4, applyH, invertH } from "../src/lib/homography";
 import { TouchEngine, type TouchEvent } from "../src/lib/touch";
 import { DEMO_LAYOUT, validateLayout } from "../src/lib/types";
-import { actionForLabel, heuristicBind } from "../src/lib/binding";
+import { actionForLabel, bindingsToControls, heuristicBind } from "../src/lib/binding";
 import { DriftMonitor, zncc1d } from "../src/lib/drift";
 import type { Control } from "../src/lib/types";
 
@@ -181,6 +181,23 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   check("next square region binds as a drum", binds[2].k === "drum");
 }
 
+
+
+{
+  check("digit label maps to that key", actionForLabel("5", "key").a === "os.key.5");
+  check("open hat label maps to the open hat", actionForLabel("OPEN HAT", "pad").a === "aud.hato");
+  check("floor tom label maps to the floor tom", actionForLabel("FLOOR TOM", "pad").a === "aud.toml");
+  check("space label maps to the space key", actionForLabel("space", "key").a === "os.key.SPACE");
+  check("heuristic bind of no candidates is empty", heuristicBind([]).length === 0);
+  const controls = bindingsToControls(
+    [{ i: 7, r: [0.1, 0.1, 0.2, 0.2] }, { i: 9, r: [0.5, 0.1, 0.2, 0.2] }],
+    [{ i: 9, k: "btn", l: "MUTE", a: "os.mute" }],
+  );
+  check("bindingsToControls keeps candidate order and ids",
+    controls[0].id === "c1" && controls[1].id === "c2" && controls[1].a === "os.mute");
+  check("bindingsToControls falls back to a heuristic for unbound candidates",
+    controls[0].a.length > 0 && controls[0].l.length > 0);
+}
 
 // ---------------------------------------------------------- drift monitor
 {

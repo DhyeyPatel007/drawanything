@@ -77,6 +77,6 @@ export function actionForLabel(label: string, kind: string): { k: ControlKind; a
   if (L.includes("PLAY") || L.includes("PAUSE") || L.includes("SPACE")) return { k: "key", a: "os.key.SPACE" };
   if (L.includes("ENTER")) return { k: "key", a: "os.key.ENTER" };
   if (/^[WASD]$/.test(L)) return { k: "key", a: `os.hold.${L}` };
-  if (/^[A-Z]$/.test(L)) return { k: "key", a: `os.key.${L}` };
+  if (/^[A-Z0-9]$/.test(L)) return { k: "key", a: `os.key.${L}` };
   return { k: "btn", a: "aud.snare" };
 }
