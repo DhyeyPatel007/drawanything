@@ -138,6 +138,22 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
 {
   check("demo layout validates", validateLayout(DEMO_LAYOUT) !== null);
   check("layout with a rogue action is rejected", validateLayout({ v: 1, c: [{ id: "x", k: "btn", l: "X", a: "os.exec.rm", r: [0, 0, 0.1, 0.1] }] }) === null);
+  const one = (over: Record<string, unknown>) => ({
+    v: 1,
+    c: [{ id: "x", k: "btn", l: "X", a: "os.mute", r: [0.1, 0.1, 0.2, 0.2], ...over }],
+  });
+  check("layout with duplicate control ids is rejected", validateLayout({
+    v: 1,
+    c: [
+      { id: "x", k: "btn", l: "X", a: "os.mute", r: [0.1, 0.1, 0.2, 0.2] },
+      { id: "x", k: "btn", l: "Y", a: "os.mute", r: [0.5, 0.1, 0.2, 0.2] },
+    ],
+  }) === null);
+  check("layout with an empty control id is rejected", validateLayout(one({ id: "  " })) === null);
+  check("layout with zero-width control is rejected", validateLayout(one({ r: [0.1, 0.1, 0, 0.2] })) === null);
+  check("layout with negative-height control is rejected", validateLayout(one({ r: [0.1, 0.1, 0.2, -0.1] })) === null);
+  check("layout with control extending past the sheet is rejected", validateLayout(one({ r: [0.9, 0.1, 0.2, 0.2] })) === null);
+  check("layout with control at the sheet edge validates", validateLayout(one({ r: [0.85, 0.8, 0.15, 0.2] })) !== null);
   check("MUTE label maps to os.mute", actionForLabel("MUTE", "button").a === "os.mute");
   check("W label maps to a hold", actionForLabel("W", "key").a === "os.hold.W");
   check("KICK label maps to the kick drum", actionForLabel("KICK", "pad").a === "aud.kick");

@@ -49,15 +49,23 @@ export function validateLayout(x: unknown): DeskLayout | null {
   const o = x as Record<string, unknown>;
   if (o.v !== 1 || !Array.isArray(o.c)) return null;
   const controls: Control[] = [];
+  const seenIds = new Set<string>();
   for (const raw of o.c) {
     if (!raw || typeof raw !== "object") return null;
     const c = raw as Record<string, unknown>;
     if (typeof c.id !== "string" || typeof c.l !== "string" || typeof c.a !== "string")
       return null;
+    if (c.id.trim() === "" || seenIds.has(c.id)) return null;
+    seenIds.add(c.id);
     if (!["btn", "drum", "key", "sld", "dial"].includes(String(c.k))) return null;
     if (!Array.isArray(c.r) || c.r.length !== 4) return null;
     const r = c.r.map(Number) as [number, number, number, number];
     if (r.some((n) => !isFinite(n) || n < -0.05 || n > 1.05)) return null;
+    // A control must have positive area and stay on the sheet: a zero or
+    // negative width/height can never be touched, and a bbox extending
+    // past the sheet edge maps touches outside the calibrated area.
+    if (r[2] <= 0 || r[3] <= 0) return null;
+    if (r[0] + r[2] > 1.05 || r[1] + r[3] > 1.05) return null;
     if (!isAllowedAction(c.a)) return null;
     controls.push({
       id: c.id,
