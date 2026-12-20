@@ -39,6 +39,19 @@ function check(name: string, cond: boolean, extra = "") {
   check("homography inverse round-trips", Math.abs(u2 - 0.5) < 1e-6 && Math.abs(v2 - 0.5) < 1e-6);
 }
 
+
+{
+  // Degenerate correspondences must fail cleanly (null), never NaN matrices:
+  // a mis-detected sheet corner set feeds straight into this.
+  check("collinear corners yield no homography",
+    homographyFrom4([[0, 0], [1, 0], [2, 0], [3, 0]], [[0, 0], [1, 0], [1, 1], [0, 1]]) === null);
+  check("duplicate corners yield no homography",
+    homographyFrom4([[0, 0], [0, 0], [1, 1], [0, 1]], [[0, 0], [1, 0], [1, 1], [0, 1]]) === null);
+  check("singular matrix has no inverse", invertH([1, 2, 3, 2, 4, 6, 0, 0, 1]) === null);
+  const [ix, iy] = applyH([1, 0, 0, 0, 1, 0, 0, 0, 1], 0.3, 0.7);
+  check("identity homography is a no-op", ix === 0.3 && iy === 0.7);
+}
+
 // ---------------------------------------------------------- touch engine
 const pad: Control = { id: "p1", k: "drum", l: "KICK", a: "aud.kick", r: [0.4, 0.4, 0.2, 0.2] };
 const slider: Control = { id: "s1", k: "sld", l: "VOL", a: "os.vol", r: [0.05, 0.1, 0.08, 0.8], o: "v" };
