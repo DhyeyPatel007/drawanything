@@ -104,3 +104,16 @@ test('4-corner sheet calibration locks only when all four corners are marked', (
   corners = toggleCalibrationCorner(corners, 'bl');
   assert.equal(isSheetCalibrated(corners), true);
 });
+
+test('desk helpers survive non-finite and degenerate inputs', () => {
+  // NaN tracker angle falls back to the centre detent, not NaN Hz.
+  assert.equal(bottleCapAngleToCutoffHz(Number.NaN), bottleCapAngleToCutoffHz(0));
+  assert.equal(bottleCapAngleToCutoffHz(Number.POSITIVE_INFINITY), bottleCapAngleToCutoffHz(0));
+  // A zero/negative cap keeps nothing (slice(-0) used to keep everything).
+  assert.equal(applyInkKeystroke('ABC', 'D', 0), '');
+  assert.equal(applyInkKeystroke('ABC', 'D', -3), '');
+  assert.equal(applyInkKeystroke('ABC', 'D', 3), 'BCD');
+  // Out-of-bounds rover is clamped on both axes by any move.
+  assert.deepEqual(moveGameRover({ x: 99, y: -4 }, 'W', 5), { x: 4, y: 0 });
+  assert.deepEqual(moveGameRover({ x: Number.NaN, y: 2 }, 'D', 5), { x: 1, y: 2 });
+});

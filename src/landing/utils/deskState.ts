@@ -70,7 +70,10 @@ export function recordPadHit(state: DeskAudioState, pad: DrumPadId): DeskAudioSt
  * to a resonant synth low-pass filter cutoff frequency (180Hz to 4200Hz).
  */
 export function bottleCapAngleToCutoffHz(angleDeg: number): number {
-  const clamped = Math.max(-135, Math.min(135, angleDeg));
+  // A dropped/NaN tracker reading must not poison the filter with NaN Hz;
+  // fall back to the centre detent.
+  const safe = Number.isFinite(angleDeg) ? angleDeg : 0;
+  const clamped = Math.max(-135, Math.min(135, safe));
   const t = (clamped + 135) / 270; // 0..1
   const minHz = 180;
   const maxHz = 4200;
@@ -84,9 +87,13 @@ export function applyInkKeystroke(current: string, key: string, maxLength = 28):
   if (key === 'CLEAR') {
     return '';
   }
+  const limit = Number.isFinite(maxLength) ? Math.floor(maxLength) : 28;
+  if (limit <= 0) return '';
   const addition = key === 'SPACE' ? ' ' : key;
-  if (current.length + addition.length > maxLength) {
-    return (current + addition).slice(-maxLength);
+  if (current.length + addition.length > limit) {
+    // slice(-limit), never slice(-0): a zero limit used to return the
+    // whole string instead of capping it.
+    return (current + addition).slice(-limit);
   }
   return current + addition;
 }
@@ -99,16 +106,22 @@ export interface GridPos {
 }
 
 export function moveGameRover(pos: GridPos, dir: Direction, gridSize = 5): GridPos {
-  const max = Math.max(0, gridSize - 1);
+  const size = Number.isFinite(gridSize) ? Math.floor(gridSize) : 5;
+  const max = Math.max(0, size - 1);
+  const clampAxis = (v: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, v)) : 0);
+  // Clamp both axes, not just the moved one, so an out-of-bounds start
+  // (e.g. after the grid shrinks) is pulled back inside on any move.
+  const x = clampAxis(pos.x);
+  const y = clampAxis(pos.y);
   switch (dir) {
     case 'W':
-      return { x: pos.x, y: Math.max(0, pos.y - 1) };
+      return { x, y: Math.max(0, y - 1) };
     case 'S':
-      return { x: pos.x, y: Math.min(max, pos.y + 1) };
+      return { x, y: Math.min(max, y + 1) };
     case 'A':
-      return { x: Math.max(0, pos.x - 1), y: pos.y };
+      return { x: Math.max(0, x - 1), y };
     case 'D':
-      return { x: Math.min(max, pos.x + 1), y: pos.y };
+      return { x: Math.min(max, x + 1), y };
   }
 }
 
