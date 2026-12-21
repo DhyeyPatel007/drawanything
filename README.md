@@ -58,7 +58,7 @@ The architecture was decided by a **three-model design panel** (Gemini, ChatGPT,
 ```bash
 npm install
 npm run dev          # http://localhost:5173
-npm test             # engine unit tests (touch, homography, layout, drift)
+npm test             # engine unit tests (touch, homography, layout, drift) + landing desk state
 npm run build        # production build
 ```
 
