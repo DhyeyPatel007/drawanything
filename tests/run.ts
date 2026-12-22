@@ -148,6 +148,47 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   check("hold fires one up", ev.filter((e) => e.type === "up").length === 1);
 }
 
+{
+  // down/up pairing: a held control removed mid-contact (layout hot-swap or
+  // sheet re-lock via reset) must still emit its "up", or the bridge keeps
+  // the os.hold key pressed forever. The "up" must also name the action
+  // that was pressed, not a same-id replacement swapped in mid-hold.
+  const pressW = (eng: TouchEngine) => {
+    eng.frame({ t: 33, tip: { u: 0.81, v: 0.2 }, occ: 0.3, speed: 2.4 });
+    eng.frame({ t: 66, tip: { u: 0.81, v: 0.2 }, occ: 0.8, speed: 0.1 });
+  };
+  const ups = (ev: TouchEvent[]) => ev.filter((e) => e.type === "up");
+
+  const engReset = new TouchEngine([wasd]);
+  const evReset: TouchEvent[] = [];
+  engReset.onEvent = (e) => evReset.push(e);
+  pressW(engReset);
+  engReset.reset();
+  check("reset releases a held control exactly once",
+    ups(evReset).length === 1 && ups(evReset)[0].control.a === "os.hold.W",
+    `events=${evReset.map((e) => e.type).join(",")}`);
+
+  const engRemove = new TouchEngine([wasd]);
+  const evRemove: TouchEvent[] = [];
+  engRemove.onEvent = (e) => evRemove.push(e);
+  pressW(engRemove);
+  engRemove.setControls([pad]);
+  check("removing a held control releases it",
+    ups(evRemove).length === 1 && ups(evRemove)[0].control.a === "os.hold.W",
+    `events=${evRemove.map((e) => e.type).join(",")}`);
+
+  const engSwap = new TouchEngine([wasd]);
+  const evSwap: TouchEvent[] = [];
+  engSwap.onEvent = (e) => evSwap.push(e);
+  pressW(engSwap);
+  engSwap.setControls([{ ...wasd, a: "os.hold.A" }]);
+  engSwap.frame({ t: 99, tip: null, occ: 0, speed: 0 });
+  engSwap.frame({ t: 132, tip: null, occ: 0, speed: 0 });
+  check("up after a same-id swap releases the originally pressed action",
+    ups(evSwap).length === 1 && ups(evSwap)[0].control.a === "os.hold.W",
+    `ups=${ups(evSwap).map((e) => e.control.a).join(",")}`);
+}
+
 // ---------------------------------------------------------- validation + binding
 {
   check("demo layout validates", validateLayout(DEMO_LAYOUT) !== null);

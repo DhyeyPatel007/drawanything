@@ -34,6 +34,13 @@ interface CTrack {
   peakOcc: number;
   lowFrames: number;
   lastFire: number;
+  /** timestamp of the last frame seen, for releases outside frame() */
+  lastT: number;
+  /** control as it was when contact started, so the matching "up" releases
+   *  the action that was actually pressed even after a hot-swap */
+  downControl: Control | null;
+  /** whether the contact's "down" was emitted (it can be debounce-suppressed) */
+  downFired: boolean;
 }
 
 const EXPAND = 0.02;
@@ -53,19 +60,35 @@ export class TouchEngine {
 
   setControls(controls: Control[]) {
     this.controls = controls;
-    // keep tracks for surviving controls so a hot-swap doesn't drop a held key
+    // keep tracks for surviving controls so a hot-swap doesn't drop a held key;
+    // a removed control that is mid-contact must still emit its "up", or a
+    // held key (os.hold.*) stays pressed on the bridge forever
     const ids = new Set(controls.map((c) => c.id));
-    for (const id of [...this.tracks.keys()]) if (!ids.has(id)) this.tracks.delete(id);
+    for (const [id, tr] of [...this.tracks]) {
+      if (ids.has(id)) continue;
+      this.releaseTrack(tr);
+      this.tracks.delete(id);
+    }
   }
 
   reset() {
+    // same pairing rule as setControls: never drop a contact silently
+    for (const tr of this.tracks.values()) this.releaseTrack(tr);
     this.tracks.clear();
+  }
+
+  private releaseTrack(tr: CTrack) {
+    if (tr.state === "contact" && tr.downFired && tr.downControl) {
+      this.onEvent?.({ type: "up", control: tr.downControl, t: tr.lastT });
+    }
+    tr.downControl = null;
+    tr.downFired = false;
   }
 
   private track(c: Control): CTrack {
     let tr = this.tracks.get(c.id);
     if (!tr) {
-      tr = { state: "idle", approachSince: 0, peakSpeed: 0, peakOcc: 0, lowFrames: 0, lastFire: -Infinity };
+      tr = { state: "idle", approachSince: 0, peakSpeed: 0, peakOcc: 0, lowFrames: 0, lastFire: -Infinity, lastT: 0, downControl: null, downFired: false };
       this.tracks.set(c.id, tr);
     }
     return tr;
@@ -84,6 +107,7 @@ export class TouchEngine {
   frame(s: TipSample) {
     for (const c of this.controls) {
       const tr = this.track(c);
+      tr.lastT = s.t;
       const tip = s.tip;
       const inExp = tip ? inside(c.r, tip.u, tip.v, EXPAND) : false;
       const inBox = tip ? inside(c.r, tip.u, tip.v, 0) : false;
@@ -115,8 +139,11 @@ export class TouchEngine {
           tr.state = "contact";
           tr.lowFrames = 0;
           const velocity = Math.min(1, Math.max(0.35, tr.peakOcc * 0.7 + Math.min(0.5, tr.peakSpeed / 6)));
+          tr.downControl = c;
+          tr.downFired = false;
           if (s.t - tr.lastFire > 90) {
             tr.lastFire = s.t;
+            tr.downFired = true;
             this.onEvent?.({ type: "down", control: c, velocity, t: s.t });
           }
           this.emitMove(c, s);
@@ -129,7 +156,11 @@ export class TouchEngine {
         tr.lowFrames++;
         if (tr.lowFrames >= 2) {
           tr.state = "idle";
-          this.onEvent?.({ type: "up", control: c, t: s.t });
+          if (tr.downFired && tr.downControl) {
+            this.onEvent?.({ type: "up", control: tr.downControl, t: s.t });
+          }
+          tr.downControl = null;
+          tr.downFired = false;
         }
         continue;
       }
