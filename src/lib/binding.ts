@@ -62,20 +62,29 @@ export function bindingsToControls(cands: Candidate[], bindings: Binding[]): Con
 
 /** Map a VLM-read label for a NEW control to a sensible default action. */
 export function actionForLabel(label: string, kind: string): { k: ControlKind; a: string } {
-  const L = label.toUpperCase().replace(/[^A-Z0-9 ]/g, "").trim();
-  if (L.includes("MUTE")) return { k: "btn", a: "os.mute" };
-  if (L.includes("VOL") || kind === "slider") return { k: "sld", a: "os.vol" };
-  if (L.includes("FILTER") || L.includes("DIAL") || kind === "dial") return { k: "dial", a: "aud.filter" };
-  if (L.includes("KICK")) return { k: "drum", a: "aud.kick" };
-  if (L.includes("SNARE")) return { k: "drum", a: "aud.snare" };
-  if (L.includes("HAT") && L.includes("OPEN")) return { k: "drum", a: "aud.hato" };
-  if (L.includes("HAT")) return { k: "drum", a: "aud.hatc" };
-  if (L.includes("TOM") && (L.includes("FLOOR") || L.includes("LOW"))) return { k: "drum", a: "aud.toml" };
-  if (L.includes("TOM")) return { k: "drum", a: "aud.tomh" };
-  if (L.includes("CRASH")) return { k: "drum", a: "aud.crash" };
-  if (L.includes("RIM")) return { k: "drum", a: "aud.rim" };
-  if (L.includes("PLAY") || L.includes("PAUSE") || L.includes("SPACE")) return { k: "key", a: "os.key.SPACE" };
-  if (L.includes("ENTER")) return { k: "key", a: "os.key.ENTER" };
+  // Punctuation becomes a space (not deleted) so "OPEN-HAT" stays two words.
+  // Keywords match on word boundaries: plain substring matching bound
+  // CENTER->ENTER, CUSTOM->TOM, DISPLAY->SPACE, PRIME->RIM, COMMUTE->MUTE
+  // and REVOLUTION->VOL, i.e. an unrelated handwritten word silently became
+  // a live OS/drum action. One-word compounds people actually write
+  // (OPENHAT, HIHAT, FLOORTOM, BACKSPACE, SPACEBAR) are listed explicitly.
+  const L = label.toUpperCase().replace(/[^A-Z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const has = (re: RegExp) => re.test(L);
+  if (has(/\bMUTED?\b/)) return { k: "btn", a: "os.mute" };
+  if (has(/\bVOL(UME)?\b/) || kind === "slider") return { k: "sld", a: "os.vol" };
+  if (has(/\b(FILTER|DIAL)\b/) || kind === "dial") return { k: "dial", a: "aud.filter" };
+  if (has(/\bKICK\b/)) return { k: "drum", a: "aud.kick" };
+  if (has(/\bSNARE\b/)) return { k: "drum", a: "aud.snare" };
+  if (has(/\bOPENHAT\b/) || (has(/\bOPEN\b/) && has(/\bHAT\b/))) return { k: "drum", a: "aud.hato" };
+  if (has(/\b(HAT|HIHAT)\b/)) return { k: "drum", a: "aud.hatc" };
+  if (has(/\bFLOORTOM\b/) || (has(/\bTOM\b/) && has(/\b(FLOOR|LOW)\b/))) return { k: "drum", a: "aud.toml" };
+  if (has(/\bTOM\b/)) return { k: "drum", a: "aud.tomh" };
+  if (has(/\bCRASH\b/)) return { k: "drum", a: "aud.crash" };
+  if (has(/\bRIM\b/)) return { k: "drum", a: "aud.rim" };
+  // before SPACE: BACKSPACE contains it, and used to type a space
+  if (has(/\b(BACKSPACE|BACK)\b/)) return { k: "key", a: "os.key.BACK" };
+  if (has(/\b(PLAY|PAUSE|PLAYBACK|SPACE|SPACEBAR)\b/)) return { k: "key", a: "os.key.SPACE" };
+  if (has(/\b(ENTER|RETURN)\b/)) return { k: "key", a: "os.key.ENTER" };
   if (/^[WASD]$/.test(L)) return { k: "key", a: `os.hold.${L}` };
   if (/^[A-Z0-9]$/.test(L)) return { k: "key", a: `os.key.${L}` };
   return { k: "btn", a: "aud.snare" };

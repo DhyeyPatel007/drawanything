@@ -229,6 +229,17 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   check("open hat label maps to the open hat", actionForLabel("OPEN HAT", "pad").a === "aud.hato");
   check("floor tom label maps to the floor tom", actionForLabel("FLOOR TOM", "pad").a === "aud.toml");
   check("space label maps to the space key", actionForLabel("space", "key").a === "os.key.SPACE");
+  // keyword matching is word-boundary based: words that merely contain a
+  // keyword must not become that action (CENTER used to press ENTER)
+  check("labels containing a keyword as substring do not bind to it",
+    ["CENTER", "CUSTOM", "DISPLAY", "PRIME", "COMMUTE", "REVOLUTION"]
+      .every((l) => actionForLabel(l, "button").a === "aud.snare"));
+  check("backspace label maps to the back key, not space",
+    actionForLabel("BACKSPACE", "key").a === "os.key.BACK");
+  check("volume and hyphenated/compound hat labels still bind",
+    actionForLabel("VOLUME", "slider").a === "os.vol" &&
+    actionForLabel("OPEN-HAT", "pad").a === "aud.hato" &&
+    actionForLabel("HIHAT", "pad").a === "aud.hatc");
   check("heuristic bind of no candidates is empty", heuristicBind([]).length === 0);
   const controls = bindingsToControls(
     [{ i: 7, r: [0.1, 0.1, 0.2, 0.2] }, { i: 9, r: [0.5, 0.1, 0.2, 0.2] }],
