@@ -10,6 +10,7 @@ import { actionForLabel, bindingsToControls, heuristicBind } from "../src/lib/bi
 import { DriftMonitor, zncc1d } from "../src/lib/drift";
 import { bridge } from "../src/lib/bridge";
 import { AudioEngine } from "../src/lib/audio";
+import parseHandler from "../api/parse";
 import type { Control } from "../src/lib/types";
 
 let pass = 0;
@@ -400,6 +401,90 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   g.WebSocket = realWS;
   g.window = realWindow;
   bridge.onStatus = null;
+}
+
+// ---------------------------------------------------------- /api/parse validation
+{
+  const call = async (body: unknown) => {
+    let status = 0;
+    let payload: any = null;
+    const res = {
+      status(c: number) {
+        status = c;
+        return this;
+      },
+      json(p: unknown) {
+        payload = p;
+        return this;
+      },
+    };
+    await parseHandler({ method: "POST", body }, res);
+    return { status, payload };
+  };
+  const img = "data:image/jpeg;base64,x";
+  const good = [
+    { i: 1, r: [0.1, 0.1, 0.2, 0.2] },
+    { i: 2, r: [0.5, 0.1, 0.2, 0.2] },
+  ];
+  const prevKey = process.env.NEBIUS_API_KEY;
+  process.env.NEBIUS_API_KEY = "test-key";
+  const realFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = (async () => {
+    fetchCalls++;
+    return {
+      ok: true,
+      json: async () => ({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({
+                bindings: [
+                  { i: 1, k: "drum", l: "KICK", a: "aud.kick" },
+                  { i: 1, k: "btn", l: "MUTE", a: "os.mute" }, // duplicate id
+                  { i: 99, k: "btn", l: "MUTE", a: "os.mute" }, // unknown id
+                  { i: 2, k: "key", l: "W", a: "os.hold.W" },
+                ],
+                unboxed: [
+                  { k: "btn", l: "FLAT", a: "os.mute", r: [0.1, 0.8, 0, 0.1] }, // zero area
+                  { k: "btn", l: "OFF", a: "os.mute", r: [0.95, 0.8, 0.2, 0.1] }, // off sheet
+                  { k: "btn", l: "MUTE", a: "os.mute", r: [0.1, 0.8, 0.15, 0.1] },
+                ],
+              }),
+            },
+          },
+        ],
+      }),
+    };
+  }) as any;
+
+  // Malformed candidates must be a clean 400, never an unhandled throw,
+  // and must not spend a VLM call.
+  for (const [name, candidates] of [
+    ["missing bbox", [{ i: 1 }]],
+    ["null entry", [null]],
+    ["duplicate ids", [good[0], good[0]]],
+    ["zero-area box", [{ i: 1, r: [0.1, 0.1, 0, 0.2] }]],
+    ["non-finite box", [{ i: 1, r: [0.1, 0.1, NaN, 0.2] }]],
+    ["empty list", []],
+  ] as const) {
+    const r = await call({ markedImage: img, candidates });
+    check(`parse rejects candidates with ${name}`, r.status === 400, `status=${r.status}`);
+  }
+  check("parse does not call the VLM for malformed candidates", fetchCalls === 0);
+
+  const ok = await call({ markedImage: img, candidates: good });
+  check("parse keeps one binding per known candidate",
+    ok.status === 200 && ok.payload.bindings.length === 2 &&
+      ok.payload.bindings[0].a === "aud.kick" && ok.payload.bindings[1].a === "os.hold.W",
+    JSON.stringify(ok.payload));
+  check("parse drops zero-area/off-sheet unboxed boxes, keeps the good one",
+    ok.payload.unboxed.length === 1 && ok.payload.unboxed[0].l === "MUTE",
+    JSON.stringify(ok.payload.unboxed));
+
+  globalThis.fetch = realFetch;
+  if (prevKey === undefined) delete process.env.NEBIUS_API_KEY;
+  else process.env.NEBIUS_API_KEY = prevKey;
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
