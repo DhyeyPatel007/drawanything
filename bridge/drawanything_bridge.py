@@ -20,6 +20,7 @@ nothing) so the protocol can be tested anywhere.
 
 import asyncio
 import json
+import math
 import sys
 
 HOST = "127.0.0.1"
@@ -122,19 +123,30 @@ ALLOWED_KEYS = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") | {"SPACE", "ENTER", 
 ALLOWED_HOLDS = {"W", "A", "S", "D"}
 
 
-def handle(msg: dict) -> bool:
+def handle(msg: dict, held: set | None = None) -> bool:
     t = msg.get("t")
     if t == "key" and msg.get("key") in ALLOWED_KEYS:
         do_key(msg["key"])
         return True
     if t == "keydown" and msg.get("key") in ALLOWED_HOLDS:
         do_keydown(msg["key"])
+        if held is not None:
+            held.add(msg["key"])
         return True
     if t == "keyup" and msg.get("key") in ALLOWED_HOLDS:
         do_keyup(msg["key"])
+        if held is not None:
+            held.discard(msg["key"])
         return True
-    if t == "vol" and isinstance(msg.get("v"), (int, float)):
-        do_vol(msg["v"])
+    if t == "vol":
+        v = msg.get("v")
+        # Fail closed: bool is an int subclass (True -> full volume) and
+        # json.loads accepts NaN/Infinity literals, which the clamp in
+        # do_vol turned into max volume. Only finite numbers pass.
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            print(f"[bridge] REFUSED {msg!r}")
+            return False
+        do_vol(v)
         return True
     if t == "mute":
         do_mute()
@@ -143,8 +155,17 @@ def handle(msg: dict) -> bool:
     return False
 
 
+def release_held(held: set) -> None:
+    """Release every key this client is still holding. Without this, a
+    tab close/crash mid-hold leaves e.g. W pressed OS-wide forever."""
+    for key in sorted(held):
+        do_keyup(key)
+    held.clear()
+
+
 async def on_client(ws):
     print("[bridge] client connected")
+    held: set = set()
     try:
         async for raw in ws:
             try:
@@ -152,10 +173,11 @@ async def on_client(ws):
             except (ValueError, TypeError):
                 continue
             if isinstance(msg, dict):
-                handle(msg)
+                handle(msg, held)
     except Exception as exc:
         print(f"[bridge] client error: {exc}")
     finally:
+        release_held(held)
         print("[bridge] client disconnected")
 
 
