@@ -20,15 +20,28 @@ class Bridge {
   start() {
     if (this.timer !== null) return;
     const tryConnect = () => {
+      // One socket at a time: the retry timer must not pile up parallel
+      // connections while one is already connecting or open (the bridge
+      // would see a new client every 3s and keydown/keyup could land on
+      // different sockets).
+      if (
+        this.ws &&
+        (this.ws.readyState === WebSocket.CONNECTING ||
+          this.ws.readyState === WebSocket.OPEN)
+      ) {
+        return;
+      }
       try {
         const ws = new WebSocket("ws://127.0.0.1:8765");
+        this.ws = ws;
         ws.onopen = () => {
-          this.ws = ws;
+          if (this.ws !== ws) return; // stale socket, a newer one owns state
           this.connected = true;
           this.onStatus?.(true);
         };
         ws.onclose = () => {
-          if (this.ws === ws) this.ws = null;
+          if (this.ws !== ws) return; // stale close must not flip live status
+          this.ws = null;
           if (this.connected) {
             this.connected = false;
             this.onStatus?.(false);

@@ -8,6 +8,7 @@ import { TouchEngine, type TouchEvent } from "../src/lib/touch";
 import { DEMO_LAYOUT, validateLayout } from "../src/lib/types";
 import { actionForLabel, bindingsToControls, heuristicBind } from "../src/lib/binding";
 import { DriftMonitor, zncc1d } from "../src/lib/drift";
+import { bridge } from "../src/lib/bridge";
 import type { Control } from "../src/lib/types";
 
 let pass = 0;
@@ -290,6 +291,67 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   blank.setReference(frame(-500, -500), corners);
   check("low-contrast reference has no active edges", blank.activeEdges() === 0);
   check("low-contrast reference never warns", blank.check(frame(40, 35), corners) === false);
+}
+
+// ---------------------------------------------------------- bridge client
+{
+  // The 3s reconnect timer must not open parallel sockets while one is
+  // connecting/open, and a stale socket closing must not flip live status.
+  const sockets: any[] = [];
+  let tick: () => void = () => undefined;
+  class FakeWS {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    readyState = 0;
+    onopen: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    sent: string[] = [];
+    constructor() {
+      sockets.push(this);
+    }
+    send(m: string) {
+      this.sent.push(m);
+    }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+  const g = globalThis as any;
+  const realWS = g.WebSocket;
+  const realWindow = g.window;
+  g.WebSocket = FakeWS;
+  g.window = {
+    setInterval: (fn: () => void) => {
+      tick = fn;
+      return 1;
+    },
+  };
+  const statuses: boolean[] = [];
+  bridge.onStatus = (ok) => statuses.push(ok);
+  bridge.start();
+  tick();
+  tick();
+  check("bridge opens one socket while connecting", sockets.length === 1, `got ${sockets.length}`);
+  sockets[0].readyState = FakeWS.OPEN;
+  sockets[0].onopen();
+  tick();
+  tick();
+  check("bridge retry timer does not pile up sockets while open", sockets.length === 1, `got ${sockets.length}`);
+  check("bridge reports connected once", bridge.connected && statuses.join() === "true");
+  check("bridge send goes over the open socket", bridge.send({ t: "mute" }) && sockets[0].sent.length === 1);
+  sockets[0].close();
+  check("bridge reports disconnect on close", !bridge.connected && statuses.join() === "true,false");
+  tick();
+  check("bridge reconnects after close", sockets.length === 2, `got ${sockets.length}`);
+  sockets[1].readyState = FakeWS.OPEN;
+  sockets[1].onopen();
+  sockets[0].onclose?.(); // stale socket closing late
+  check("stale socket close does not flip live status", bridge.connected && statuses.join() === "true,false,true");
+  g.WebSocket = realWS;
+  g.window = realWindow;
+  bridge.onStatus = null;
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
