@@ -87,12 +87,16 @@ export class AudioEngine {
   /** Output latency in ms as reported by the browser (base + output). */
   latencyMs(): number {
     if (!this.ctx) return 0;
-    return Math.round((this.ctx.baseLatency + (this.ctx.outputLatency || 0)) * 1000);
+    const ms = Math.round((this.ctx.baseLatency + (this.ctx.outputLatency || 0)) * 1000);
+    return Number.isFinite(ms) ? ms : 0;
   }
 
   triggerDrum(piece: DrumPiece, velocity = 0.8) {
     const ctx = this.ctx;
     if (!ctx || this.muted) return;
+    // A NaN velocity (bad touch math upstream) would put a NaN gain into
+    // Web Audio, which throws; >1 clips. Fall back to a normal hit.
+    velocity = Number.isFinite(velocity) ? Math.min(1, Math.max(0, velocity)) : 0.8;
     const layer = velocity < 0.55 ? "soft" : "hard";
     const key = `${piece}:${layer}`;
     const bufs = this.buffers.get(key);
@@ -129,7 +133,7 @@ export class AudioEngine {
 
   /** Bottle-cap dial: 0..1 -> lowpass 180 Hz..18 kHz (log sweep). */
   setFilterNorm(t: number) {
-    if (!this.ctx) return;
+    if (!this.ctx || Number.isNaN(t)) return; // NaN freq throws in Web Audio; hold last
     const f = 180 * Math.pow(100, Math.min(1, Math.max(0, t)));
     this.filter.frequency.setTargetAtTime(f, this.ctx.currentTime, 0.008);
   }
@@ -164,6 +168,7 @@ export class AudioEngine {
   /** The paper VOL slider also trims the app's own output, so the demo is
    *  fully audible even when the Windows bridge isn't running. */
   setLocalVolume(v: number) {
+    if (Number.isNaN(v)) return; // would poison localVolume for every later mute/unmute
     this.localVolume = Math.min(1, Math.max(0, v));
     if (this.ctx && this.master && !this.muted) {
       this.master.gain.setTargetAtTime(0.15 + this.localVolume * 0.85, this.ctx.currentTime, 0.02);

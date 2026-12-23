@@ -9,6 +9,7 @@ import { DEMO_LAYOUT, validateLayout } from "../src/lib/types";
 import { actionForLabel, bindingsToControls, heuristicBind } from "../src/lib/binding";
 import { DriftMonitor, zncc1d } from "../src/lib/drift";
 import { bridge } from "../src/lib/bridge";
+import { AudioEngine } from "../src/lib/audio";
 import type { Control } from "../src/lib/types";
 
 let pass = 0;
@@ -291,6 +292,53 @@ function run(frames: { tip: { u: number; v: number } | null; occ: number; speed:
   blank.setReference(frame(-500, -500), corners);
   check("low-contrast reference has no active edges", blank.activeEdges() === 0);
   check("low-contrast reference never warns", blank.check(frame(40, 35), corners) === false);
+}
+
+// ---------------------------------------------------------- audio guards
+{
+  // Non-finite control values must never reach Web Audio (setTargetAtTime
+  // throws on NaN in browsers) nor poison stored state.
+  const eng = new AudioEngine() as any;
+  const masterVals: number[] = [];
+  const filterVals: number[] = [];
+  const drumGains: number[] = [];
+  eng.ctx = {
+    currentTime: 0,
+    baseLatency: NaN,
+    outputLatency: undefined,
+    createBufferSource: () => ({
+      buffer: null,
+      playbackRate: { value: 1 },
+      connect: () => undefined,
+      start: () => undefined,
+    }),
+    createGain: () => ({
+      gain: { set value(v: number) { drumGains.push(v); } },
+      connect: () => undefined,
+    }),
+  };
+  eng.master = { gain: { setTargetAtTime: (v: number) => masterVals.push(v) } };
+  eng.filter = { frequency: { setTargetAtTime: (v: number) => filterVals.push(v) } };
+  eng.drumBus = {};
+  eng.buffers.set("kick:hard", [{}]);
+
+  eng.setLocalVolume(NaN);
+  eng.setMuted(false);
+  check("NaN volume does not poison master gain",
+    masterVals.length === 1 && Number.isFinite(masterVals[0]), `got ${masterVals}`);
+  eng.setLocalVolume(2);
+  check("volume above 1 clamps to full gain", masterVals[masterVals.length - 1] === 1);
+  eng.setFilterNorm(NaN);
+  check("NaN filter norm is ignored, not sent to Web Audio", filterVals.length === 0);
+  eng.setFilterNorm(2);
+  eng.setFilterNorm(-1);
+  check("filter norm clamps to 180Hz..18kHz", filterVals.join() === "18000,180", `got ${filterVals}`);
+  eng.triggerDrum("kick", NaN);
+  eng.triggerDrum("kick", 5);
+  check("NaN/over-range drum velocity yields a finite in-range gain",
+    drumGains.length === 2 && Math.abs(drumGains[0] - 0.87) < 1e-9 && drumGains[1] === 1,
+    `got ${drumGains}`);
+  check("latency is 0, not NaN, when the browser reports none", eng.latencyMs() === 0);
 }
 
 // ---------------------------------------------------------- bridge client
